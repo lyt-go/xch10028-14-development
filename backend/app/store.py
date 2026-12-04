@@ -9,6 +9,10 @@ import sqlite3
 
 from app.seed import SEED_ROWS
 
+# 层序复核单、测深更正、完挖验收申请是地层/验收服务的内部单据仓，
+# 不作为业务模块参与概览统计与工作台列表。
+INTERNAL_STORES = {"strata_review_sheet", "depth_correction", "trench_acceptance"}
+
 
 class Store:
     def __init__(self):
@@ -72,6 +76,8 @@ class Store:
             for key, encoded in db.execute(
                 "SELECT name, records FROM modules ORDER BY name"
             ):
+                if key in INTERNAL_STORES:
+                    continue
                 rows = json.loads(encoded)
                 modules.append(
                     dict(

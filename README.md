@@ -75,3 +75,37 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 层序复核与探方完挖验收
+
+同一探方的多条地层记录可联合验收：`stratum_record` 的批量复核把同一探方、
+同一壁面层组的地层合成一张**层序复核单**（区分层组、记录高程依据），
+供**完挖验收申请**形成分段或整组的办理资格。复核单、测深更正、验收申请
+存放在内部单据仓（`strata_review_sheet` / `depth_correction` / `trench_acceptance`），
+不作为业务模块出现在工作台与概览里。
+
+| 接口 | 说明 |
+| --- | --- |
+| `POST /api/stratum-batch-review` | 批量复核生成层序复核单；以实际探方和壁面为边界，邻探方同层编号不能替层结案；同一套层序须用同一次高程依据（测点套号） |
+| `GET /api/stratum-review-sheets?trench_code=` | 查询层序复核单，层清单保留复核时的测深与人员快照 |
+| `POST /api/stratum-depth-correction` | 登记测深更正；补测读数另有来源，不抹掉原复核的测深和人员 |
+| `POST /api/stratum-depth-correction/{id}/verify` | 核清更正，须由更正单指定的核对人办理 |
+| `GET /api/trench-acceptance/application?trench_code=` | 查看验收申请及其关联的复核单、测深更正 |
+| `GET /api/trench-acceptance/eligibility?trench_code=` | 核对办理资格：分段可签哪些层组、能否整张送签、各壁采用哪套测点、东壁与旧读数各由谁核 |
+| `POST /api/trench-acceptance/sign` | 办理签署：`scope=segment` 签一个壁面层组，`scope=whole` 整张送签；各壁签齐后申请结案，探方转入已发掘 |
+
+规则要点：
+
+- 探方完挖验收必须关联层序复核单与收到的测深更正；更正影响共绘高程线且
+  未核清的层组（如 TREN-8021 东壁）不能直接完挖。
+- 测点已独立核实的层组（如 TREN-8021 西壁）可凭原申请先行分段签署，
+  不必等整张剖面查完；申请未结案前可用同一张申请继续办理其余层组。
+- 两个壁面同时提交时，验收接口按原申请实际形成分段或整组的办理资格，
+  并交代各壁采用了哪套测点。
+
+场景回归测试（自带临时库，起一次 uvicorn 跑完整剧本）：
+
+```bash
+cd backend
+.venv/bin/python tests/test_acceptance_flow.py
+```

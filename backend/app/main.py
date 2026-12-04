@@ -12,7 +12,14 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.routers import ROUTERS
+from app.schemas import (
+    AcceptanceSignPayload,
+    BatchReviewPayload,
+    DepthCorrectionPayload,
+    VerifyCorrectionPayload,
+)
 from app.services import service_for
+from app.services.completion_acceptance import acceptance_service
 from app.store import store
 
 app = FastAPI(title="考古发掘资料管理系统", version="1.0.0")
@@ -214,6 +221,85 @@ def dating_summary() -> dict[str, Any]:
     if svc is None:
         raise HTTPException(status_code=500, detail="测年服务未注册")
     return svc.dating_summary()
+
+
+# --- 层序复核与探方完挖验收 ---
+
+
+def _stratum_service():
+    svc = service_for("stratum_record")
+    if svc is None:
+        raise HTTPException(status_code=500, detail="地层服务未注册")
+    return svc
+
+
+@app.post("/api/stratum-batch-review")
+def stratum_batch_review(payload: BatchReviewPayload) -> dict[str, Any]:
+    """批量复核：同一探方同一壁面层组的多条地层联合成一张层序复核单。"""
+    return _stratum_service().batch_review(
+        trench_code=payload.trench_code.strip(),
+        wall_group=payload.wall_group.strip(),
+        layer_ids=payload.layer_ids,
+        survey_set=payload.survey_set.strip(),
+        reviewer=payload.reviewer.strip(),
+        review_date=payload.review_date.strip(),
+    )
+
+
+@app.get("/api/stratum-review-sheets")
+def stratum_review_sheets(trench_code: str = "") -> dict[str, Any]:
+    """层序复核单查询（单内层清单保留复核时的测深与人员快照）。"""
+    return _stratum_service().review_sheets(trench_code)
+
+
+@app.post("/api/stratum-depth-correction")
+def stratum_depth_correction(payload: DepthCorrectionPayload) -> dict[str, Any]:
+    """登记测深更正：补测读数另有来源，不抹掉原复核的测深和人员。"""
+    return _stratum_service().submit_depth_correction(
+        trench_code=payload.trench_code.strip(),
+        layer_id=payload.layer_id,
+        corrected_depth=payload.corrected_depth.strip(),
+        source=payload.source.strip(),
+        surveyor=payload.surveyor.strip(),
+        corrector=payload.corrector.strip(),
+        verifier=payload.verifier.strip(),
+        affects_shared_line=payload.affects_shared_line,
+        shared_line=payload.shared_line.strip(),
+        correction_date=payload.correction_date.strip(),
+    )
+
+
+@app.post("/api/stratum-depth-correction/{correction_id}/verify")
+def stratum_depth_correction_verify(
+    correction_id: int, payload: VerifyCorrectionPayload
+) -> dict[str, Any]:
+    """核清测深更正：须由更正单指定的核对人办理。"""
+    return _stratum_service().verify_depth_correction(
+        correction_id, payload.verifier.strip(), payload.verify_date.strip())
+
+
+@app.get("/api/trench-acceptance/application")
+def trench_acceptance_application(trench_code: str) -> dict[str, Any]:
+    """查看探方完挖验收申请及其关联的层序复核单、测深更正。"""
+    return acceptance_service.application(trench_code)
+
+
+@app.get("/api/trench-acceptance/eligibility")
+def trench_acceptance_eligibility(trench_code: str) -> dict[str, Any]:
+    """核对办理资格：分段可签哪些层组、能否整张送签、采用哪套测点、各由谁核。"""
+    return acceptance_service.eligibility(trench_code)
+
+
+@app.post("/api/trench-acceptance/sign")
+def trench_acceptance_sign(payload: AcceptanceSignPayload) -> dict[str, Any]:
+    """办理签署：scope=segment 签一个壁面层组，scope=whole 整张送签。"""
+    return acceptance_service.sign(
+        trench_code=payload.trench_code.strip(),
+        scope=payload.scope.strip(),
+        signer=payload.signer.strip(),
+        wall_group=payload.wall_group.strip(),
+        sign_date=payload.sign_date.strip(),
+    )
 
 
 # 资源路由含 /api/{module}，必须放在固定路径之后注册，
